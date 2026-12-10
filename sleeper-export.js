@@ -116,6 +116,8 @@
   const result = (mine, theirs) => (mine > theirs ? "W" : mine < theirs ? "L" : "T");
   const round2 = (n) => Math.round(n * 100) / 100;
   const BRACKET_NAMES = { winners: "Winners", losers: "Losers" };
+  const SLOT_NAMES = { SUPER_FLEX: "SUPER FLEX", REC_FLEX: "WR/TE", WRRB_FLEX: "RB/WR", IDP_FLEX: "IDP FLEX" };
+  const BENCH_SLOTS = new Set(["BN", "IR", "TAXI"]);
 
   /**
    * Load one league season and work out every team's game each week.
@@ -224,7 +226,9 @@
         }
       }
     }
-    return { league, settings, rosters: rosters || [], brackets, team, player, entries };
+    // Starting lineup spots in order (QB, RB, RB, WR, ...); starters come back from Sleeper in the same order.
+    const slots = (league.roster_positions || []).filter((p) => !BENCH_SLOTS.has(p));
+    return { league, settings, rosters: rosters || [], brackets, team, player, entries, slots };
   }
 
   // ---- Tables -------------------------------------------------------------
@@ -280,6 +284,7 @@
     { key: "stage", type: "text", desc: "Regular or Playoffs" },
     { key: "team_name", type: "text", desc: "Team name" },
     { key: "manager", type: "text", desc: "Manager's Sleeper display name" },
+    { key: "slot", type: "text", desc: "Lineup spot the player started in: QB, RB, WR, TE, FLEX, K, DEF and so on" },
     { key: "player", type: "text", desc: "Player name" },
     { key: "position", type: "text", desc: "Player's position" },
     { key: "nfl_team", type: "text", desc: "Player's NFL team today (not necessarily the team he was on that week)" },
@@ -301,6 +306,7 @@
         const p = s.player(pid);
         rows.push({
           season: Number(s.league.season), week: e.week, stage: e.stage, team_name: me.name, manager: me.manager,
+          slot: SLOT_NAMES[s.slots[i]] || s.slots[i] || "",
           player: p.name || "(empty)", position: p.position, nfl_team: p.team,
           points: starterPoints[i] != null ? starterPoints[i] : "",
           lineup_order: i + 1, player_id: pid, matchup_id: e.matchupId, roster_id: e.rosterId,
