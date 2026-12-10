@@ -118,6 +118,29 @@
   const BRACKET_NAMES = { winners: "Winners", losers: "Losers" };
   const SLOT_NAMES = { SUPER_FLEX: "SUPER FLEX", REC_FLEX: "WR/TE", WRRB_FLEX: "RB/WR", IDP_FLEX: "IDP FLEX" };
   const BENCH_SLOTS = new Set(["BN", "IR", "TAXI"]);
+  const FLEX_ELIGIBLE = {
+    FLEX: ["RB", "WR", "TE"], SUPER_FLEX: ["QB", "RB", "WR", "TE"], REC_FLEX: ["WR", "TE"],
+    WRRB_FLEX: ["RB", "WR"], IDP_FLEX: ["DL", "LB", "DB"],
+  };
+
+  /**
+   * Highest-scoring legal lineup from everyone on the roster that week.
+   * Fills the fixed spots first, then flex spots from the most restrictive to the least.
+   * Returns { points, ids } where ids is the set of players in that lineup.
+   */
+  function bestLineup(slots, scored) {
+    const order = slots.map((slot) => FLEX_ELIGIBLE[slot] || [slot]).sort((a, b) => a.length - b.length);
+    const pool = [...scored].sort((a, b) => b.points - a.points);
+    const ids = new Set();
+    let points = 0;
+    for (const allowed of order) {
+      const pick = pool.find((p) => !ids.has(p.id) && p.eligible.some((pos) => allowed.includes(pos)));
+      if (!pick) continue;
+      ids.add(pick.id);
+      points += pick.points;
+    }
+    return { points: round2(points), ids };
+  }
 
   /**
    * Load one league season and work out every team's game each week.
@@ -228,6 +251,23 @@
     }
     // Starting lineup spots in order (QB, RB, RB, WR, ...); starters come back from Sleeper in the same order.
     const slots = (league.roster_positions || []).filter((p) => !BENCH_SLOTS.has(p));
+
+    // Bench and best-possible lineup, where Sleeper has per-player points for the week.
+    for (const e of entries) {
+      const playerPoints = e.raw.players_points;
+      e.bench = [];
+      e.benchPoints = e.bestPoints = e.leftOnBench = "";
+      e.bestIds = new Set();
+      if (!playerPoints || !e.raw.players) continue;
+      const starting = new Set(e.raw.starters || []);
+      const scored = e.raw.players.map((pid) => ({ id: pid, points: playerPoints[pid] || 0, eligible: player(pid).eligible }));
+      e.bench = scored.filter((p) => !starting.has(p.id)).sort((a, b) => b.points - a.points);
+      e.benchPoints = round2(e.bench.reduce((sum, p) => sum + p.points, 0));
+      const best = bestLineup(slots, scored);
+      e.bestPoints = Math.max(best.points, e.points); // never below what the team actually scored
+      e.bestIds = best.ids;
+      e.leftOnBench = round2(e.bestPoints - e.points);
+    }
     return { league, settings, rosters: rosters || [], brackets, team, player, entries, slots };
   }
 
@@ -250,6 +290,9 @@
     { key: "outcome", type: "text", desc: "W, L or T; BYE for a playoff bye; NO GAME once a team's playoff bracket is finished; blank while the week is still being played" },
     { key: "league_median", type: "num", desc: "That week's league median score, for leagues that play an extra game against the median" },
     { key: "median_outcome", type: "text", desc: "W or L against the league median" },
+    { key: "bench_points", type: "num", desc: "Points scored by players left on the bench" },
+    { key: "best_possible_points", type: "num", desc: "What the team would have scored with its best legal lineup that week" },
+    { key: "points_left_on_bench", type: "num", desc: "Best possible points minus points actually scored" },
     { key: "starters", type: "text", extra: true, desc: "Starting lineup, in lineup order" },
     { key: "playoff_round", type: "int", desc: "Playoff round number" },
     { key: "matchup_id", type: "id", desc: "Sleeper's ID for the game that week; both teams in a game share it" },
@@ -270,6 +313,7 @@
         team_name: me.name, manager: me.manager, opponent_team: them.name, opponent_manager: them.manager,
         points_for: e.points, points_against: e.oppPoints, outcome: e.outcome,
         league_median: e.median, median_outcome: e.medianOutcome,
+        bench_points: e.benchPoints, best_possible_points: e.bestPoints, points_left_on_bench: e.leftOnBench,
         starters: starters.map((pid) => s.player(pid).name).filter(Boolean).join(", "),
         playoff_round: e.round, matchup_id: e.matchupId, roster_id: e.rosterId, user_id: me.userId,
         opponent_roster_id: e.oppRosterId, starter_ids: starters.join("|"),
@@ -284,12 +328,14 @@
     { key: "stage", type: "text", desc: "Regular or Playoffs" },
     { key: "team_name", type: "text", desc: "Team name" },
     { key: "manager", type: "text", desc: "Manager's Sleeper display name" },
-    { key: "slot", type: "text", desc: "Lineup spot the player started in: QB, RB, WR, TE, FLEX, K, DEF and so on" },
+    { key: "role", type: "text", desc: "Starter or Bench" },
+    { key: "slot", type: "text", desc: "Lineup spot the player started in: QB, RB, WR, TE, FLEX, K, DEF and so on; BN for the bench" },
     { key: "player", type: "text", desc: "Player name" },
     { key: "position", type: "text", desc: "Player's position" },
     { key: "nfl_team", type: "text", desc: "Player's NFL team today (not necessarily the team he was on that week)" },
     { key: "points", type: "num", desc: "Fantasy points the player scored that week" },
-    { key: "lineup_order", type: "int", desc: "Position in the starting lineup, top to bottom" },
+    { key: "best_lineup", type: "text", desc: "Yes if the player belongs in the team's best possible lineup that week" },
+    { key: "lineup_order", type: "int", desc: "Position on the roster that week: starters top to bottom, then the bench by points" },
     { key: "player_id", type: "id", desc: "Sleeper's player ID (0 is an empty lineup spot)" },
     { key: "matchup_id", type: "id", desc: "Sleeper's ID for the game that week" },
     { key: "roster_id", type: "id", desc: "The team's number in the league" },
@@ -302,24 +348,25 @@
     for (const e of s.entries) {
       const me = s.team(e.rosterId);
       const starters = e.raw.starters || [], starterPoints = e.raw.starters_points || [];
-      starters.forEach((pid, i) => {
+      const add = (pid, role, slot, points, order) => {
         const p = s.player(pid);
         rows.push({
           season: Number(s.league.season), week: e.week, stage: e.stage, team_name: me.name, manager: me.manager,
-          slot: SLOT_NAMES[s.slots[i]] || s.slots[i] || "",
-          player: p.name || "(empty)", position: p.position, nfl_team: p.team,
-          points: starterPoints[i] != null ? starterPoints[i] : "",
-          lineup_order: i + 1, player_id: pid, matchup_id: e.matchupId, roster_id: e.rosterId,
+          role, slot, player: p.name || "(empty)", position: p.position, nfl_team: p.team, points,
+          best_lineup: e.bestIds.has(pid) ? "Yes" : "",
+          lineup_order: order, player_id: pid, matchup_id: e.matchupId, roster_id: e.rosterId,
           user_id: me.userId, league_id: s.league.league_id,
         });
-      });
+      };
+      starters.forEach((pid, i) => add(pid, "Starter", SLOT_NAMES[s.slots[i]] || s.slots[i] || "", starterPoints[i] != null ? starterPoints[i] : "", i + 1));
+      e.bench.forEach((p, i) => add(p.id, "Bench", "BN", p.points, starters.length + i + 1));
     }
     return rows;
   }
 
   const TABLES = [
     { key: "games", title: "Games", blurb: "One row per team per week: who they played, the score and the result.", pin: "team_name", columns: GAMES_COLUMNS, rows: gamesRows },
-    { key: "lineups", title: "Lineups", blurb: "One row per starting player per team per week.", pin: "player", columns: LINEUPS_COLUMNS, rows: lineupsRows },
+    { key: "lineups", title: "Lineups", blurb: "One row per player per team per week: starters and bench, with points and lineup spot.", pin: "player", columns: LINEUPS_COLUMNS, rows: lineupsRows },
   ];
 
   /**

@@ -11,8 +11,10 @@
     { key: "week", label: "Week" },
     { key: "stage", label: "Stage" },
     { key: "manager", label: "Team" },
+    { key: "role", label: "Role" },
+    { key: "position", label: "Position" },
   ];
-  const BADGE_COLUMNS = new Set(["outcome", "median_outcome"]);
+  const BADGE_COLUMNS = new Set(["outcome", "median_outcome", "best_lineup"]);
   const WRAP_COLUMNS = new Set(["starters"]);
   const SAME_VALUE_HIDDEN = ["season", "league_name"]; // not worth a column when every row says the same thing
 
