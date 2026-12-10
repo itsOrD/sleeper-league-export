@@ -298,7 +298,11 @@
       e.leftOnBench = round2(e.bestPoints - e.points);
     }
     const regularDone = lastRegular <= lastFinished;
-    return { league, settings, rosters: rosters || [], brackets, team, player, entries, slots, regularDone };
+
+    const moveWeeks = Array.from({ length: 18 }, (_, i) => i + 1);
+    const moves = (await Promise.all(moveWeeks.map((w) => getJson(`/league/${id}/transactions/${w}`)))).flatMap((list) => list || []);
+
+    return { league, settings, rosters: rosters || [], brackets, team, player, entries, slots, regularDone, moves };
   }
 
   // ---- Tables -------------------------------------------------------------
@@ -478,6 +482,65 @@
     return rows;
   }
 
+  const TRANSACTIONS_COLUMNS = [
+    { key: "season", type: "int", desc: "League season (year)" },
+    { key: "week", type: "int", desc: "NFL week the move was made in (week 1 includes the preseason)" },
+    { key: "date", type: "text", desc: "Date the move went through, US Eastern time" },
+    { key: "type", type: "text", desc: "Trade, Waiver, Free Agent or Commissioner" },
+    { key: "team_name", type: "text", desc: "Team making the move" },
+    { key: "manager", type: "text", desc: "Manager's Sleeper display name" },
+    { key: "action", type: "text", desc: "Added or Dropped; Received or Sent for a trade" },
+    { key: "asset", type: "text", desc: "Player, Draft Pick or FAAB" },
+    { key: "player", type: "text", desc: "Player name, or a description of the draft pick or FAAB that moved" },
+    { key: "position", type: "text", desc: "Player's position" },
+    { key: "nfl_team", type: "text", desc: "Player's NFL team today" },
+    { key: "faab_bid", type: "int", desc: "Winning waiver bid, in leagues that bid for waivers" },
+    { key: "traded_with", type: "text", desc: "Trades only: the other team or teams in the deal" },
+    { key: "player_id", type: "id", desc: "Sleeper's player ID" },
+    { key: "transaction_id", type: "id", desc: "Sleeper's ID for the move; every row of one trade shares it" },
+    { key: "roster_id", type: "id", desc: "The team's number in the league" },
+    { key: "user_id", type: "id", desc: "Sleeper's ID for the manager" },
+    { key: "league_id", type: "id", desc: "Sleeper's ID for this league season" },
+  ];
+
+  const MOVE_TYPES = { trade: "Trade", waiver: "Waiver", free_agent: "Free Agent", commissioner: "Commissioner" };
+  const easternDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+
+  function transactionsRows(s) {
+    const rows = [];
+    const done = s.moves.filter((m) => m.status === "complete").sort((a, b) => (a.status_updated || a.created) - (b.status_updated || b.created));
+    for (const m of done) {
+      const shared = {
+        season: Number(s.league.season), week: m.leg || "", date: easternDate.format(new Date(m.status_updated || m.created)),
+        type: MOVE_TYPES[m.type] || m.type,
+      };
+      const bid = m.type === "waiver" && m.settings && m.settings.waiver_bid ? m.settings.waiver_bid : "";
+      const add = (rosterId, gained, asset, label, pid) => {
+        const action = m.type === "trade" ? (gained ? "Received" : "Sent") : gained ? "Added" : "Dropped";
+        const me = s.team(rosterId), p = pid ? s.player(pid) : { position: "", team: "" };
+        const others = m.type === "trade" ? (m.roster_ids || []).filter((r) => r !== rosterId).map((r) => s.team(r).name).join(", ") : "";
+        rows.push({
+          ...shared, team_name: me.name, manager: me.manager, action, asset, player: label,
+          position: p.position, nfl_team: p.team, faab_bid: gained && asset === "Player" ? bid : "",
+          traded_with: others, player_id: pid || "", transaction_id: m.transaction_id, roster_id: rosterId,
+          user_id: me.userId, league_id: s.league.league_id,
+        });
+      };
+      for (const [pid, rosterId] of Object.entries(m.adds || {})) add(rosterId, true, "Player", s.player(pid).name, pid);
+      for (const [pid, rosterId] of Object.entries(m.drops || {})) add(rosterId, false, "Player", s.player(pid).name, pid);
+      for (const pick of m.draft_picks || []) {
+        const label = `${pick.season} round ${pick.round} pick (originally ${s.team(pick.roster_id).name})`;
+        add(pick.owner_id, true, "Draft Pick", label);
+        add(pick.previous_owner_id, false, "Draft Pick", label);
+      }
+      for (const cash of m.waiver_budget || []) {
+        add(cash.receiver, true, "FAAB", `$${cash.amount} FAAB`);
+        add(cash.sender, false, "FAAB", `$${cash.amount} FAAB`);
+      }
+    }
+    return rows;
+  }
+
   const LINEUPS_COLUMNS = [
     { key: "season", type: "int", desc: "League season (year)" },
     { key: "week", type: "int", desc: "NFL week number" },
@@ -524,6 +587,7 @@
     { key: "standings", title: "Standings", blurb: "One row per team: regular-season record, points, and how much the schedule and lineup choices helped or hurt.", pin: "team_name", columns: STANDINGS_COLUMNS, rows: standingsRows },
     { key: "games", title: "Games", blurb: "One row per team per week: who they played, the score and the result.", pin: "team_name", columns: GAMES_COLUMNS, rows: gamesRows },
     { key: "lineups", title: "Lineups", blurb: "One row per player per team per week: starters and bench, with points and lineup spot.", pin: "player", columns: LINEUPS_COLUMNS, rows: lineupsRows },
+    { key: "transactions", title: "Transactions", blurb: "Every trade, waiver claim and free-agent move, one row per player added or dropped.", pin: "player", columns: TRANSACTIONS_COLUMNS, rows: transactionsRows },
   ];
 
   /**

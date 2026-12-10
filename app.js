@@ -12,6 +12,8 @@
     { key: "stage", label: "Stage" },
     { key: "manager", label: "Team" },
     { key: "role", label: "Role" },
+    { key: "type", label: "Type" },
+    { key: "action", label: "Action" },
     { key: "position", label: "Position" },
   ];
   const BADGE_COLUMNS = new Set(["outcome", "median_outcome", "best_lineup"]);
