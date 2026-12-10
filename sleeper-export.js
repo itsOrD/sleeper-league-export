@@ -252,6 +252,20 @@
     // Starting lineup spots in order (QB, RB, RB, WR, ...); starters come back from Sleeper in the same order.
     const slots = (league.roster_positions || []).filter((p) => !BENCH_SLOTS.has(p));
 
+    // Margin of each decided game, and each team's regular-season record after each week
+    // (counting the extra game against the league median where the league plays one).
+    const record = new Map();
+    for (const e of entries) {
+      const decided = /^[WLT]$/.test(e.outcome);
+      e.margin = decided ? round2(e.points - e.oppPoints) : "";
+      e.winsToDate = e.lossesToDate = e.tiesToDate = "";
+      if (e.stage !== "Regular" || !e.finished) continue;
+      const tally = record.get(e.rosterId) || { W: 0, L: 0, T: 0 };
+      for (const o of [e.outcome, e.medianOutcome]) if (o in tally) tally[o]++;
+      record.set(e.rosterId, tally);
+      e.winsToDate = tally.W; e.lossesToDate = tally.L; e.tiesToDate = tally.T;
+    }
+
     // Bench and best-possible lineup, where Sleeper has per-player points for the week.
     for (const e of entries) {
       const playerPoints = e.raw.players_points;
@@ -287,9 +301,13 @@
     { key: "opponent_manager", type: "text", desc: "Opponent's Sleeper display name" },
     { key: "points_for", type: "num", desc: "Points the team scored" },
     { key: "points_against", type: "num", desc: "Points the opponent scored" },
+    { key: "margin", type: "num", desc: "Points for minus points against" },
     { key: "outcome", type: "text", desc: "W, L or T; BYE for a playoff bye; NO GAME once a team's playoff bracket is finished; blank while the week is still being played" },
     { key: "league_median", type: "num", desc: "That week's league median score, for leagues that play an extra game against the median" },
     { key: "median_outcome", type: "text", desc: "W or L against the league median" },
+    { key: "wins_to_date", type: "int", desc: "Regular-season wins after this week, including wins against the league median" },
+    { key: "losses_to_date", type: "int", desc: "Regular-season losses after this week, including losses against the league median" },
+    { key: "ties_to_date", type: "int", desc: "Regular-season ties after this week" },
     { key: "bench_points", type: "num", desc: "Points scored by players left on the bench" },
     { key: "best_possible_points", type: "num", desc: "What the team would have scored with its best legal lineup that week" },
     { key: "points_left_on_bench", type: "num", desc: "Best possible points minus points actually scored" },
@@ -311,8 +329,9 @@
       return {
         season: Number(s.league.season), week: e.week, stage: e.stage, game: e.game, bracket: e.bracket,
         team_name: me.name, manager: me.manager, opponent_team: them.name, opponent_manager: them.manager,
-        points_for: e.points, points_against: e.oppPoints, outcome: e.outcome,
+        points_for: e.points, points_against: e.oppPoints, margin: e.margin, outcome: e.outcome,
         league_median: e.median, median_outcome: e.medianOutcome,
+        wins_to_date: e.winsToDate, losses_to_date: e.lossesToDate, ties_to_date: e.tiesToDate,
         bench_points: e.benchPoints, best_possible_points: e.bestPoints, points_left_on_bench: e.leftOnBench,
         starters: starters.map((pid) => s.player(pid).name).filter(Boolean).join(", "),
         playoff_round: e.round, matchup_id: e.matchupId, roster_id: e.rosterId, user_id: me.userId,
