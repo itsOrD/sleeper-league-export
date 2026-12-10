@@ -9,6 +9,7 @@
   const FILTERS = [
     { key: "season", label: "Season" },
     { key: "week", label: "Week" },
+    { key: "round", label: "Round" },
     { key: "stage", label: "Stage" },
     { key: "manager", label: "Team" },
     { key: "role", label: "Role" },

@@ -302,7 +302,12 @@
     const moveWeeks = Array.from({ length: 18 }, (_, i) => i + 1);
     const moves = (await Promise.all(moveWeeks.map((w) => getJson(`/league/${id}/transactions/${w}`)))).flatMap((list) => list || []);
 
-    return { league, settings, rosters: rosters || [], brackets, team, player, entries, slots, regularDone, moves };
+    const drafts = (await getJson(`/league/${id}/drafts`)) || [];
+    const draftPicks = await Promise.all(drafts.map((d) => getJson(`/draft/${d.draft_id}/picks`)));
+    drafts.forEach((d, i) => { d.picks = draftPicks[i] || []; });
+    const rosterOfUser = (userId) => { const r = (rosters || []).find((x) => x.owner_id === userId); return r ? r.roster_id : ""; };
+
+    return { league, settings, rosters: rosters || [], brackets, team, player, entries, slots, regularDone, moves, drafts, rosterOfUser };
   }
 
   // ---- Tables -------------------------------------------------------------
@@ -541,6 +546,48 @@
     return rows;
   }
 
+  const DRAFT_COLUMNS = [
+    { key: "season", type: "int", desc: "League season (year)" },
+    { key: "round", type: "int", desc: "Draft round" },
+    { key: "pick", type: "int", desc: "Overall pick number; in an auction, the order players were nominated" },
+    { key: "team_name", type: "text", desc: "Team that drafted the player" },
+    { key: "manager", type: "text", desc: "Manager's Sleeper display name" },
+    { key: "player", type: "text", desc: "Player drafted" },
+    { key: "position", type: "text", desc: "Player's position" },
+    { key: "nfl_team", type: "text", desc: "Player's NFL team at the time of the draft" },
+    { key: "amount", type: "int", desc: "Auction drafts only: winning bid in dollars" },
+    { key: "keeper", type: "text", desc: "Yes if the player was kept from the previous season" },
+    { key: "draft_type", type: "text", desc: "Snake, Auction or Linear" },
+    { key: "player_id", type: "id", desc: "Sleeper's player ID" },
+    { key: "roster_id", type: "id", desc: "The team's number in the league" },
+    { key: "user_id", type: "id", desc: "Sleeper's ID for the manager who made the pick" },
+    { key: "draft_id", type: "id", desc: "Sleeper's ID for the draft" },
+    { key: "league_id", type: "id", desc: "Sleeper's ID for this league season" },
+  ];
+
+  function draftRows(s) {
+    const rows = [];
+    for (const d of s.drafts) {
+      const type = d.type ? d.type.charAt(0).toUpperCase() + d.type.slice(1) : "";
+      for (const pick of [...d.picks].sort((a, b) => a.pick_no - b.pick_no)) {
+        const meta = pick.metadata || {};
+        const rosterId = pick.roster_id || s.rosterOfUser(pick.picked_by);
+        const me = s.team(rosterId), known = s.player(pick.player_id);
+        const amount = Number(meta.amount);
+        rows.push({
+          season: Number(s.league.season), round: pick.round, pick: pick.pick_no, team_name: me.name, manager: me.manager,
+          player: `${meta.first_name || ""} ${meta.last_name || ""}`.trim() || known.name,
+          position: meta.position || known.position, nfl_team: meta.team || "",
+          amount: meta.amount != null && meta.amount !== "" && !isNaN(amount) ? amount : "",
+          keeper: pick.is_keeper ? "Yes" : "", draft_type: type,
+          player_id: pick.player_id, roster_id: rosterId, user_id: pick.picked_by || me.userId,
+          draft_id: d.draft_id, league_id: s.league.league_id,
+        });
+      }
+    }
+    return rows;
+  }
+
   const LINEUPS_COLUMNS = [
     { key: "season", type: "int", desc: "League season (year)" },
     { key: "week", type: "int", desc: "NFL week number" },
@@ -588,6 +635,7 @@
     { key: "games", title: "Games", blurb: "One row per team per week: who they played, the score and the result.", pin: "team_name", columns: GAMES_COLUMNS, rows: gamesRows },
     { key: "lineups", title: "Lineups", blurb: "One row per player per team per week: starters and bench, with points and lineup spot.", pin: "player", columns: LINEUPS_COLUMNS, rows: lineupsRows },
     { key: "transactions", title: "Transactions", blurb: "Every trade, waiver claim and free-agent move, one row per player added or dropped.", pin: "player", columns: TRANSACTIONS_COLUMNS, rows: transactionsRows },
+    { key: "draft", title: "Draft", blurb: "Every draft pick: who took whom, in what round, and for how much in an auction.", pin: "player", columns: DRAFT_COLUMNS, rows: draftRows },
   ];
 
   /**
