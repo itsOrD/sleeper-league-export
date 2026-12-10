@@ -382,10 +382,21 @@
     const slug = data.leagues[0].name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "league";
     return `${slug}-${seasonSpan()}${data.playoffsOnly ? "-playoffs" : ""}`;
   }
+
+  /** The table on screen, as filtered and sorted, as its own Excel file (long IDs stay exact, unlike in a CSV). */
+  async function downloadTable() {
+    const table = activeTable();
+    const rows = currentRows(table);
+    if (!rows.length) return show($("copy-status"), "Nothing matches those filters, so there is nothing to download.", true);
+    const bytes = await window.SleeperWorkbook.buildWorkbook({ ...data, tables: [{ ...table, rows }] });
+    download(new Blob([bytes], { type: window.SleeperWorkbook.MIME }), `${fileStem()}-${table.key}.xlsx`);
+  }
+
   $("find-form").addEventListener("submit", findLeague);
   leagueSelect.addEventListener("change", loadLeague);
   $("history").addEventListener("change", loadLeague);
   $("playoffs-only").addEventListener("change", applyScope);
+  $("table-xlsx-button").addEventListener("click", downloadTable);
   $("show-all").addEventListener("change", () => renderTable(false));
   $("more-button").addEventListener("click", () => { limit += PAGE; renderTable(false); });
   $("grid").addEventListener("click", (event) => {

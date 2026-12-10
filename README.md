@@ -12,12 +12,15 @@ Browse a Sleeper fantasy football league's results and take them to a spreadshee
 4. Take it with you:
    - **Open in Sheets or another app** (phones) hands the spreadsheet straight to Google Sheets, Excel or Numbers.
    - **Download spreadsheet** saves one Excel file with every table.
+   - **Download this table** saves just the table on screen, as filtered and sorted, as an Excel file.
    - **Copy this table** copies what is on screen, ready to paste into a sheet.
-   - **Download this table (CSV)** saves what is on screen as a plain CSV.
+   - **CSV** saves what is on screen as a plain CSV.
 
 Sleeper gives a league a new ID every season, so searching by username is the easy way to find this year's league. The page remembers your league, and the address it shows can be bookmarked or shared.
 
-Tick **Include earlier seasons** to follow the league back through its whole history, and **Show all columns** to see Sleeper's ID numbers and other detail columns.
+Tick **Playoffs only** to narrow Games and Lineups to the playoff weeks, on screen and in every download. Tick **Include earlier seasons** to follow the league back through its whole history, and **Show all columns** to see Sleeper's ID numbers and other detail columns.
+
+A link can open straight to a season's playoffs: add `&playoffs=1` to the address, as in `?league=LEAGUE_ID&playoffs=1`.
 
 ### Getting it into Google Sheets
 
@@ -64,7 +67,7 @@ For anything newer, use the tool; it always pulls live from Sleeper.
 
 ## Good to know
 
-- **Long ID numbers.** `league_id`, `user_id` and `transaction_id` are 18 or more digits. The spreadsheet stores them as text so they stay exact. In a CSV, Excel and Google Sheets round numbers that long, so import those columns as text if you need them.
+- **Long ID numbers.** `league_id`, `user_id` and `transaction_id` are 18 or more digits. Both Excel downloads (the full spreadsheet and *Download this table*) store them as text, so they stay exact and are never shown as exponents. A CSV cannot do that: Excel and Google Sheets round numbers that long when they open one, so use the Excel downloads, or import those columns as text.
 - **Player teams are current.** Lineups and Transactions show the NFL team a player is on today, not the one he was on that week. The Draft table shows his team at the time of the draft.
 - **Empty lineup spots** show as `(empty)` with player ID `0`.
 - **Only completed transactions** are listed; failed waiver claims are left out.
@@ -77,7 +80,7 @@ The page is static files with no build step and no dependencies: `index.html`, `
 There is also a command-line version for Node 20 or newer. It writes one CSV per table and the spreadsheet into a folder:
 
 ```
-node cli.js LEAGUE_ID [-o folder] [--all-seasons]
+node cli.js LEAGUE_ID [-o folder] [--all-seasons] [--playoffs-only]
 ```
 
 Data comes from [Sleeper's public API](https://docs.sleeper.com/), which needs no login. Nothing is stored or sent anywhere else.
