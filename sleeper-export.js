@@ -266,6 +266,21 @@
       e.winsToDate = tally.W; e.lossesToDate = tally.L; e.tiesToDate = tally.T;
     }
 
+    // Where each score ranked that week, and the record if the team had played every other team.
+    const byWeek = new Map();
+    for (const e of entries) {
+      e.weekRank = e.allPlayWins = e.allPlayLosses = e.allPlayTies = "";
+      if (e.stage === "Regular" && e.finished && e.matchupId !== "") byWeek.set(e.week, [...(byWeek.get(e.week) || []), e]);
+    }
+    for (const group of byWeek.values()) {
+      for (const e of group) {
+        e.allPlayWins = group.filter((o) => o.points < e.points).length;
+        e.allPlayLosses = group.filter((o) => o.points > e.points).length;
+        e.allPlayTies = group.length - 1 - e.allPlayWins - e.allPlayLosses;
+        e.weekRank = e.allPlayLosses + 1;
+      }
+    }
+
     // Bench and best-possible lineup, where Sleeper has per-player points for the week.
     for (const e of entries) {
       const playerPoints = e.raw.players_points;
@@ -305,6 +320,10 @@
     { key: "outcome", type: "text", desc: "W, L or T; BYE for a playoff bye; NO GAME once a team's playoff bracket is finished; blank while the week is still being played" },
     { key: "league_median", type: "num", desc: "That week's league median score, for leagues that play an extra game against the median" },
     { key: "median_outcome", type: "text", desc: "W or L against the league median" },
+    { key: "week_rank", type: "int", desc: "Where the team's score ranked in the league that week (1 is the top score); regular season only" },
+    { key: "all_play_wins", type: "int", desc: "Teams this score would have beaten that week" },
+    { key: "all_play_losses", type: "int", desc: "Teams this score would have lost to that week" },
+    { key: "all_play_ties", type: "int", extra: true, desc: "Teams with exactly the same score that week" },
     { key: "wins_to_date", type: "int", desc: "Regular-season wins after this week, including wins against the league median" },
     { key: "losses_to_date", type: "int", desc: "Regular-season losses after this week, including losses against the league median" },
     { key: "ties_to_date", type: "int", desc: "Regular-season ties after this week" },
@@ -331,6 +350,7 @@
         team_name: me.name, manager: me.manager, opponent_team: them.name, opponent_manager: them.manager,
         points_for: e.points, points_against: e.oppPoints, margin: e.margin, outcome: e.outcome,
         league_median: e.median, median_outcome: e.medianOutcome,
+        week_rank: e.weekRank, all_play_wins: e.allPlayWins, all_play_losses: e.allPlayLosses, all_play_ties: e.allPlayTies,
         wins_to_date: e.winsToDate, losses_to_date: e.lossesToDate, ties_to_date: e.tiesToDate,
         bench_points: e.benchPoints, best_possible_points: e.bestPoints, points_left_on_bench: e.leftOnBench,
         starters: starters.map((pid) => s.player(pid).name).filter(Boolean).join(", "),
