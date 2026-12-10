@@ -255,6 +255,7 @@
   function formatCell(column, value) {
     if (blank(value)) return "";
     if (column.type === "num") return Number(value).toFixed(2);
+    if (column.type === "pct") return `${(Number(value) * 100).toFixed(1)}%`;
     if (BADGE_COLUMNS.has(column.key)) return `<span class="badge ${/^[WLT]$/.test(value) ? value : ""}">${escapeHtml(value)}</span>`;
     return escapeHtml(value);
   }

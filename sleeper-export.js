@@ -301,7 +301,8 @@
   }
 
   // ---- Tables -------------------------------------------------------------
-  // Column types: text, int, num (two decimals), id (reference columns, kept at the end).
+  // Column types: text, int, num (two decimals), pct (a fraction shown as a percentage),
+  // id (reference columns, kept at the end).
   // "extra" marks bulky detail columns that the page hides until asked.
 
   const GAMES_COLUMNS = [
@@ -361,6 +362,86 @@
     });
   }
 
+  const STANDINGS_COLUMNS = [
+    { key: "season", type: "int", desc: "League season (year)" },
+    { key: "rank", type: "int", desc: "Regular-season standing: most wins, then most points for" },
+    { key: "team_name", type: "text", desc: "Team name" },
+    { key: "manager", type: "text", desc: "Manager's Sleeper display name" },
+    { key: "wins", type: "int", desc: "Regular-season wins, including wins against the league median" },
+    { key: "losses", type: "int", desc: "Regular-season losses, including losses against the league median" },
+    { key: "ties", type: "int", desc: "Regular-season ties" },
+    { key: "win_pct", type: "pct", desc: "Share of games won (a tie counts as half a win)" },
+    { key: "points_for", type: "num", desc: "Total points scored in the regular season" },
+    { key: "points_against", type: "num", desc: "Total points scored by opponents" },
+    { key: "point_diff", type: "num", desc: "Points for minus points against" },
+    { key: "avg_points", type: "num", desc: "Average points per week" },
+    { key: "high_score", type: "num", desc: "Best weekly score" },
+    { key: "low_score", type: "num", desc: "Worst weekly score" },
+    { key: "h2h_wins", type: "int", desc: "Wins in head-to-head games only" },
+    { key: "h2h_losses", type: "int", desc: "Losses in head-to-head games only" },
+    { key: "median_wins", type: "int", desc: "Weeks the team beat the league median" },
+    { key: "median_losses", type: "int", desc: "Weeks the team fell short of the league median" },
+    { key: "all_play_wins", type: "int", desc: "Wins if the team had played every other team every week" },
+    { key: "all_play_losses", type: "int", desc: "Losses if the team had played every other team every week" },
+    { key: "all_play_pct", type: "pct", desc: "All-play win share: how good the team's scores were regardless of schedule" },
+    { key: "expected_wins", type: "num", desc: "Head-to-head wins an average schedule would have produced from these scores" },
+    { key: "luck", type: "num", desc: "Head-to-head wins minus expected wins: above zero means a kind schedule" },
+    { key: "best_possible_points", type: "num", desc: "Total with the best legal lineup every week" },
+    { key: "lineup_efficiency", type: "pct", desc: "Points for as a share of best possible points" },
+    { key: "bench_points", type: "num", desc: "Total points scored by players left on the bench" },
+    { key: "weeks_played", type: "int", desc: "Regular-season weeks counted" },
+    { key: "roster_id", type: "id", desc: "The team's number in the league" },
+    { key: "user_id", type: "id", desc: "Sleeper's ID for the manager" },
+    { key: "league_id", type: "id", desc: "Sleeper's ID for this league season" },
+    { key: "league_name", type: "text", desc: "League name" },
+  ];
+
+  function standingsRows(s) {
+    const teams = new Map();
+    for (const e of s.entries) {
+      if (e.stage !== "Regular" || !e.finished) continue;
+      let t = teams.get(e.rosterId);
+      if (!t) {
+        t = { weeks: 0, pf: 0, pa: 0, scores: [], h2h: { W: 0, L: 0, T: 0 }, med: { W: 0, L: 0, T: 0 }, medianWeeks: 0,
+          apW: 0, apL: 0, apT: 0, expected: 0, best: 0, bench: 0, hasBest: false };
+        teams.set(e.rosterId, t);
+      }
+      t.weeks++;
+      t.pf += e.points;
+      t.scores.push(e.points);
+      if (e.oppPoints !== "") t.pa += e.oppPoints;
+      if (e.outcome in t.h2h) t.h2h[e.outcome]++;
+      if (e.medianOutcome in t.med) { t.med[e.medianOutcome]++; t.medianWeeks++; }
+      if (e.weekRank !== "") {
+        t.apW += e.allPlayWins; t.apL += e.allPlayLosses; t.apT += e.allPlayTies;
+        const others = e.allPlayWins + e.allPlayLosses + e.allPlayTies;
+        if (others && e.outcome in t.h2h) t.expected += (e.allPlayWins + e.allPlayTies / 2) / others;
+      }
+      if (e.bestPoints !== "") { t.best += e.bestPoints; t.bench += e.benchPoints; t.hasBest = true; }
+    }
+    const share = (part, whole) => (whole ? Math.round((part / whole) * 10000) / 10000 : "");
+    const rows = [...teams].map(([rosterId, t]) => {
+      const me = s.team(rosterId);
+      const wins = t.h2h.W + t.med.W, losses = t.h2h.L + t.med.L, ties = t.h2h.T + t.med.T;
+      return {
+        season: Number(s.league.season), rank: 0, team_name: me.name, manager: me.manager,
+        wins, losses, ties, win_pct: share(wins + ties / 2, wins + losses + ties),
+        points_for: round2(t.pf), points_against: round2(t.pa), point_diff: round2(t.pf - t.pa),
+        avg_points: round2(t.pf / t.weeks), high_score: Math.max(...t.scores), low_score: Math.min(...t.scores),
+        h2h_wins: t.h2h.W, h2h_losses: t.h2h.L,
+        median_wins: t.medianWeeks ? t.med.W : "", median_losses: t.medianWeeks ? t.med.L : "",
+        all_play_wins: t.apW, all_play_losses: t.apL, all_play_pct: share(t.apW + t.apT / 2, t.apW + t.apL + t.apT),
+        expected_wins: round2(t.expected), luck: round2(t.h2h.W + t.h2h.T / 2 - t.expected),
+        best_possible_points: t.hasBest ? round2(t.best) : "", lineup_efficiency: t.hasBest ? share(t.pf, t.best) : "",
+        bench_points: t.hasBest ? round2(t.bench) : "", weeks_played: t.weeks,
+        roster_id: rosterId, user_id: me.userId, league_id: s.league.league_id, league_name: s.league.name,
+      };
+    });
+    rows.sort((a, b) => b.wins - a.wins || b.points_for - a.points_for);
+    rows.forEach((r, i) => { r.rank = i + 1; });
+    return rows;
+  }
+
   const LINEUPS_COLUMNS = [
     { key: "season", type: "int", desc: "League season (year)" },
     { key: "week", type: "int", desc: "NFL week number" },
@@ -404,6 +485,7 @@
   }
 
   const TABLES = [
+    { key: "standings", title: "Standings", blurb: "One row per team: regular-season record, points, and how much the schedule and lineup choices helped or hurt.", pin: "team_name", columns: STANDINGS_COLUMNS, rows: standingsRows },
     { key: "games", title: "Games", blurb: "One row per team per week: who they played, the score and the result.", pin: "team_name", columns: GAMES_COLUMNS, rows: gamesRows },
     { key: "lineups", title: "Lineups", blurb: "One row per player per team per week: starters and bench, with points and lineup spot.", pin: "player", columns: LINEUPS_COLUMNS, rows: lineupsRows },
   ];
