@@ -1,5 +1,5 @@
 /*
- * Sleeper league results -> CSV rows.
+ * Sleeper league results as tables of rows.
  * Works in the browser (window.SleeperExport) and in Node 18+ (require).
  * Sleeper API docs: https://docs.sleeper.com/
  */
@@ -10,15 +10,8 @@
   "use strict";
 
   const API = "https://api.sleeper.app/v1";
-  const PLAYER_CACHE_KEY = "sleeper-export-players-v1";
+  const PLAYER_CACHE_KEY = "sleeper-export-players-v2";
   const DAY_MS = 24 * 60 * 60 * 1000;
-
-  const TEAM_COLUMNS = [
-    "season", "league_id", "league_name", "week", "stage", "playoff_round", "bracket", "game",
-    "matchup_id", "display_name", "team_name", "user_id", "roster_id",
-    "points_for", "points_against", "outcome", "league_median", "median_outcome",
-    "opponent_display_name", "opponent_team_name", "opponent_roster_id",
-  ];
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -49,24 +42,34 @@
     return leagues.map((l) => ({ league_id: l.league_id, name: l.name, season: l.season, status: l.status }));
   }
 
-  /** Player id -> "Name (POS, TEAM)". The list is ~5 MB, so it is kept for a day where storage exists. */
-  async function loadPlayerNames(storage) {
+  /**
+   * Player lookup: id -> { name, position, team, eligible[] }.
+   * Sleeper's player list is ~5 MB, so a trimmed copy is kept for a day where storage exists.
+   */
+  async function loadPlayers(storage) {
+    let compact = null;
     if (storage) {
       try {
         const cached = JSON.parse(storage.getItem(PLAYER_CACHE_KEY) || "null");
-        if (cached && Date.now() - cached.at < DAY_MS) return cached.names;
+        if (cached && Date.now() - cached.at < DAY_MS) compact = cached.players;
       } catch (err) { /* fall through and refetch */ }
     }
-    const players = (await getJson("/players/nfl")) || {};
-    const names = {};
-    for (const [id, p] of Object.entries(players)) {
-      const name = p.full_name || `${p.first_name || ""} ${p.last_name || ""}`.trim();
-      names[id] = `${name} (${p.position || "?"}, ${p.team || "FA"})`;
+    if (!compact) {
+      const players = (await getJson("/players/nfl")) || {};
+      compact = {};
+      for (const [id, p] of Object.entries(players)) {
+        const name = p.full_name || `${p.first_name || ""} ${p.last_name || ""}`.trim();
+        compact[id] = [name, p.position || "", p.team || "", (p.fantasy_positions || []).join(",")];
+      }
+      if (storage) {
+        try { storage.setItem(PLAYER_CACHE_KEY, JSON.stringify({ at: Date.now(), players: compact })); } catch (err) { /* storage full */ }
+      }
     }
-    if (storage) {
-      try { storage.setItem(PLAYER_CACHE_KEY, JSON.stringify({ at: Date.now(), names })); } catch (err) { /* storage full */ }
-    }
-    return names;
+    return (id) => {
+      const p = compact[id];
+      if (!p) return { name: id === "0" ? "" : String(id), position: "", team: "", eligible: [] };
+      return { name: p[0], position: p[1], team: p[2], eligible: p[3] ? p[3].split(",") : p[1] ? [p[1]] : [] };
+    };
   }
 
   /** Which weeks of this league have kicked off, and which are fully played. */
@@ -112,8 +115,16 @@
 
   const result = (mine, theirs) => (mine > theirs ? "W" : mine < theirs ? "L" : "T");
   const round2 = (n) => Math.round(n * 100) / 100;
+  const BRACKET_NAMES = { winners: "Winners", losers: "Losers" };
 
-  async function leagueRows(league, state, opts, playerNames) {
+  /**
+   * Load one league season and work out every team's game each week.
+   * Returns null if the league does not exist.
+   */
+  async function loadSeason(leagueId, state, player, progress) {
+    const league = await getJson(`/league/${leagueId}`);
+    if (!league) return null;
+    progress(`Pulling ${league.season} ${league.name}…`);
     const id = league.league_id;
     const settings = league.settings || {};
     const [users, rosters, winners, losers] = await Promise.all([
@@ -128,9 +139,9 @@
     const team = (rosterId) => {
       const roster = rosterById.get(rosterId) || {};
       const user = userById.get(roster.owner_id) || {};
-      const display = user.display_name || "";
-      const teamName = (user.metadata && user.metadata.team_name) || (display ? `Team ${display}` : "");
-      return { display, teamName, userId: roster.owner_id || "" };
+      const manager = user.display_name || "";
+      const name = (user.metadata && user.metadata.team_name) || (manager ? `Team ${manager}` : rosterId ? `Roster ${rosterId}` : "");
+      return { name, manager, userId: roster.owner_id || "" };
     };
 
     // Plan the weeks: regular season first, then each playoff round.
@@ -138,23 +149,21 @@
     const rounds = Math.max(0, ...Object.values(brackets).flat().map((g) => g.r));
     const weeksByRound = playoffStart ? roundWeeks(settings, rounds) : {};
     const plan = [];
-    if (!opts.playoffsOnly) {
-      const lastRegular = playoffStart ? playoffStart - 1 : 18;
-      for (let w = settings.start_week || 1; w <= lastRegular; w++) plan.push({ stage: "regular", weeks: [w], allWeeks: [w] });
-    }
-    for (const [r, weeks] of Object.entries(weeksByRound)) plan.push({ stage: "playoffs", round: Number(r), weeks, allWeeks: weeks });
+    const lastRegular = playoffStart ? playoffStart - 1 : 18;
+    for (let w = settings.start_week || 1; w <= lastRegular; w++) plan.push({ stage: "Regular", weeks: [w], allWeeks: [w] });
+    for (const [r, weeks] of Object.entries(weeksByRound)) plan.push({ stage: "Playoffs", round: Number(r), weeks, allWeeks: weeks });
     for (const block of plan) block.weeks = block.weeks.filter((w) => w <= current);
 
     const neededWeeks = [...new Set(plan.flatMap((b) => b.weeks))];
     const fetched = await Promise.all(neededWeeks.map((w) => getJson(`/league/${id}/matchups/${w}`)));
     const matchupsByWeek = new Map(neededWeeks.map((w, i) => [w, fetched[i] || []]));
 
-    const rows = [];
+    const entries = [];
     for (const block of plan) {
       if (!block.weeks.length) continue;
       // Who plays whom this round, and who is waiting on a bye.
       const playing = new Map(), onBye = new Map();
-      if (block.stage === "playoffs") {
+      if (block.stage === "Playoffs") {
         for (const [name, games] of Object.entries(brackets)) {
           for (const g of games) for (const side of ["t1", "t2"]) {
             if (g.r === block.round && Number.isInteger(g[side])) playing.set(g[side], { bracket: name, game: g });
@@ -180,14 +189,15 @@
         for (const m of matchups) {
           if (m.matchup_id != null) byMatchup.set(m.matchup_id, [...(byMatchup.get(m.matchup_id) || []), m]);
         }
-        const useMedian = block.stage === "regular" && settings.league_average_match === 1 && week <= lastFinished;
+        const finished = week <= lastFinished;
+        const useMedian = block.stage === "Regular" && settings.league_average_match === 1 && finished;
         const weekMedian = useMedian ? median(matchups.filter((m) => m.matchup_id != null).map((m) => m.points || 0)) : null;
 
         const ordered = [...matchups].sort((a, b) =>
           (a.matchup_id == null) - (b.matchup_id == null) || (a.matchup_id || 0) - (b.matchup_id || 0) || a.roster_id - b.roster_id);
         for (const m of ordered) {
           const rid = m.roster_id;
-          const opp = (byMatchup.get(m.matchup_id) || []).find((o) => o.roster_id !== rid);
+          const opp = (byMatchup.get(m.matchup_id) || []).find((o) => o.roster_id !== rid) || null;
           const slot = playing.get(rid);
           const points = m.points || 0;
           let bracket = slot ? slot.bracket : "";
@@ -200,73 +210,148 @@
             // Sleeper's "w" is the team that advances, which in a toilet bowl is the loser.
             outcome = result(blockPoints.get(rid), blockPoints.get(opp.roster_id));
           }
-
-          const me = team(rid), them = opp ? team(opp.roster_id) : { display: "", teamName: "" };
-          const base = {
-            season: league.season, league_id: id, league_name: league.name, week,
-            stage: block.stage, playoff_round: block.round || "", bracket,
+          entries.push({
+            week, stage: block.stage, round: block.round || "", finished,
+            bracket: BRACKET_NAMES[bracket] || "",
             game: slot && opp ? gameLabel(slot.bracket, slot.game) : "",
-            matchup_id: m.matchup_id != null ? m.matchup_id : "",
-            display_name: me.display, team_name: me.teamName, user_id: me.userId, roster_id: rid,
-            points_for: points, points_against: opp ? opp.points || 0 : "", outcome,
-            league_median: weekMedian != null ? round2(weekMedian) : "",
-            median_outcome: weekMedian != null && opp ? result(points, weekMedian) : "",
-            opponent_display_name: them.display, opponent_team_name: them.teamName,
-            opponent_roster_id: opp ? opp.roster_id : "",
-          };
-
-          const starters = m.starters || [], starterPoints = m.starters_points || [];
-          const nameOf = (pid) => (playerNames[pid] !== undefined ? playerNames[pid] : pid === "0" ? "" : pid);
-          if (opts.byStarter) {
-            starters.forEach((pid, i) => {
-              const row = { ...base, starter_slot: i + 1, starter_id: pid, starter_points: starterPoints[i] != null ? starterPoints[i] : "" };
-              if (playerNames) row.starter_name = nameOf(pid);
-              rows.push(row);
-            });
-          } else {
-            base.starter_ids = starters.join("|");
-            base.starter_points = starterPoints.join("|");
-            if (playerNames) base.starter_names = starters.map(nameOf).join("|");
-            rows.push(base);
-          }
+            rosterId: rid, matchupId: m.matchup_id != null ? m.matchup_id : "",
+            points, oppRosterId: opp ? opp.roster_id : "", oppPoints: opp ? opp.points || 0 : "",
+            outcome,
+            median: weekMedian != null ? round2(weekMedian) : "",
+            medianOutcome: weekMedian != null && opp ? result(points, weekMedian) : "",
+            raw: m,
+          });
         }
       }
+    }
+    return { league, settings, rosters: rosters || [], brackets, team, player, entries };
+  }
+
+  // ---- Tables -------------------------------------------------------------
+  // Column types: text, int, num (two decimals), id (reference columns, kept at the end).
+  // "extra" marks bulky detail columns that the page hides until asked.
+
+  const GAMES_COLUMNS = [
+    { key: "season", type: "int", desc: "League season (year)" },
+    { key: "week", type: "int", desc: "NFL week number" },
+    { key: "stage", type: "text", desc: "Regular or Playoffs" },
+    { key: "game", type: "text", desc: "Playoff weeks only: Championship, 3rd Place Game, Playoff Round 1 and so on" },
+    { key: "bracket", type: "text", desc: "Playoff weeks only: Winners or Losers bracket" },
+    { key: "team_name", type: "text", desc: "Team name" },
+    { key: "manager", type: "text", desc: "Manager's Sleeper display name" },
+    { key: "opponent_team", type: "text", desc: "Opponent's team name" },
+    { key: "opponent_manager", type: "text", desc: "Opponent's Sleeper display name" },
+    { key: "points_for", type: "num", desc: "Points the team scored" },
+    { key: "points_against", type: "num", desc: "Points the opponent scored" },
+    { key: "outcome", type: "text", desc: "W, L or T; BYE for a playoff bye; NO GAME once a team's playoff bracket is finished; blank while the week is still being played" },
+    { key: "league_median", type: "num", desc: "That week's league median score, for leagues that play an extra game against the median" },
+    { key: "median_outcome", type: "text", desc: "W or L against the league median" },
+    { key: "starters", type: "text", extra: true, desc: "Starting lineup, in lineup order" },
+    { key: "playoff_round", type: "int", desc: "Playoff round number" },
+    { key: "matchup_id", type: "id", desc: "Sleeper's ID for the game that week; both teams in a game share it" },
+    { key: "roster_id", type: "id", desc: "The team's number in the league" },
+    { key: "user_id", type: "id", desc: "Sleeper's ID for the manager" },
+    { key: "opponent_roster_id", type: "id", desc: "The opponent's team number" },
+    { key: "starter_ids", type: "id", desc: "Sleeper player IDs of the starters, in lineup order, separated by |" },
+    { key: "league_id", type: "id", desc: "Sleeper's ID for this league season" },
+    { key: "league_name", type: "text", desc: "League name" },
+  ];
+
+  function gamesRows(s) {
+    return s.entries.map((e) => {
+      const me = s.team(e.rosterId), them = e.oppRosterId ? s.team(e.oppRosterId) : { name: "", manager: "" };
+      const starters = e.raw.starters || [];
+      return {
+        season: Number(s.league.season), week: e.week, stage: e.stage, game: e.game, bracket: e.bracket,
+        team_name: me.name, manager: me.manager, opponent_team: them.name, opponent_manager: them.manager,
+        points_for: e.points, points_against: e.oppPoints, outcome: e.outcome,
+        league_median: e.median, median_outcome: e.medianOutcome,
+        starters: starters.map((pid) => s.player(pid).name).filter(Boolean).join(", "),
+        playoff_round: e.round, matchup_id: e.matchupId, roster_id: e.rosterId, user_id: me.userId,
+        opponent_roster_id: e.oppRosterId, starter_ids: starters.join("|"),
+        league_id: s.league.league_id, league_name: s.league.name,
+      };
+    });
+  }
+
+  const LINEUPS_COLUMNS = [
+    { key: "season", type: "int", desc: "League season (year)" },
+    { key: "week", type: "int", desc: "NFL week number" },
+    { key: "stage", type: "text", desc: "Regular or Playoffs" },
+    { key: "team_name", type: "text", desc: "Team name" },
+    { key: "manager", type: "text", desc: "Manager's Sleeper display name" },
+    { key: "player", type: "text", desc: "Player name" },
+    { key: "position", type: "text", desc: "Player's position" },
+    { key: "nfl_team", type: "text", desc: "Player's NFL team today (not necessarily the team he was on that week)" },
+    { key: "points", type: "num", desc: "Fantasy points the player scored that week" },
+    { key: "lineup_order", type: "int", desc: "Position in the starting lineup, top to bottom" },
+    { key: "player_id", type: "id", desc: "Sleeper's player ID (0 is an empty lineup spot)" },
+    { key: "matchup_id", type: "id", desc: "Sleeper's ID for the game that week" },
+    { key: "roster_id", type: "id", desc: "The team's number in the league" },
+    { key: "user_id", type: "id", desc: "Sleeper's ID for the manager" },
+    { key: "league_id", type: "id", desc: "Sleeper's ID for this league season" },
+  ];
+
+  function lineupsRows(s) {
+    const rows = [];
+    for (const e of s.entries) {
+      const me = s.team(e.rosterId);
+      const starters = e.raw.starters || [], starterPoints = e.raw.starters_points || [];
+      starters.forEach((pid, i) => {
+        const p = s.player(pid);
+        rows.push({
+          season: Number(s.league.season), week: e.week, stage: e.stage, team_name: me.name, manager: me.manager,
+          player: p.name || "(empty)", position: p.position, nfl_team: p.team,
+          points: starterPoints[i] != null ? starterPoints[i] : "",
+          lineup_order: i + 1, player_id: pid, matchup_id: e.matchupId, roster_id: e.rosterId,
+          user_id: me.userId, league_id: s.league.league_id,
+        });
+      });
     }
     return rows;
   }
 
+  const TABLES = [
+    { key: "games", title: "Games", blurb: "One row per team per week: who they played, the score and the result.", pin: "team_name", columns: GAMES_COLUMNS, rows: gamesRows },
+    { key: "lineups", title: "Lineups", blurb: "One row per starting player per team per week.", pin: "player", columns: LINEUPS_COLUMNS, rows: lineupsRows },
+  ];
+
   /**
-   * Build the export for one league.
-   * opts: { leagueId, playoffsOnly, byStarter, playerNames, allSeasons, storage, onProgress }
-   * Returns { rows, columns, leagues }.
+   * Build every table for a league.
+   * opts: { leagueId, allSeasons, storage, onProgress }
+   * Returns { tables: [{ key, title, blurb, pin, columns, rows }], leagues, generatedAt }.
    */
   async function exportLeague(opts) {
     const progress = opts.onProgress || (() => {});
-    const state = (await getJson("/state/nfl")) || {};
-    let playerNames = null;
-    if (opts.playerNames) {
-      progress("Loading player names…");
-      playerNames = await loadPlayerNames(opts.storage);
-    }
+    progress("Loading player names…");
+    const [state, player] = await Promise.all([getJson("/state/nfl"), loadPlayers(opts.storage)]);
 
-    const rows = [], leagues = [];
+    const seasons = [];
     let leagueId = String(opts.leagueId).trim();
     while (leagueId && leagueId !== "0") {
-      const league = await getJson(`/league/${leagueId}`);
-      if (!league) {
-        if (leagues.length) break;
+      const season = await loadSeason(leagueId, state || {}, player, progress);
+      if (!season) {
+        if (seasons.length) break;
         throw new Error(`League ${leagueId} was not found. Check the league ID.`);
       }
-      progress(`Pulling ${league.season} ${league.name}…`);
-      rows.push(...(await leagueRows(league, state, opts, playerNames)));
-      leagues.push({ league_id: league.league_id, name: league.name, season: league.season, status: league.status });
-      leagueId = opts.allSeasons ? league.previous_league_id : null;
+      seasons.push(season);
+      leagueId = opts.allSeasons ? season.league.previous_league_id : null;
     }
 
-    const columns = [...TEAM_COLUMNS];
-    if (opts.byStarter) columns.push("starter_slot", "starter_id", ...(playerNames ? ["starter_name"] : []), "starter_points");
-    else columns.push("starter_ids", ...(playerNames ? ["starter_names"] : []), "starter_points");
-    return { rows, columns, leagues };
+    const tables = TABLES.map((t) => ({
+      key: t.key, title: t.title, blurb: t.blurb, pin: t.pin, columns: t.columns,
+      rows: seasons.flatMap((s) => t.rows(s)),
+    }));
+    const leagues = seasons.map((s) => ({
+      league_id: s.league.league_id, name: s.league.name, season: s.league.season, status: s.league.status,
+    }));
+    return { tables, leagues, generatedAt: new Date().toISOString() };
+  }
+
+  const LABEL_WORDS = { nfl: "NFL", id: "ID", ids: "IDs", faab: "FAAB" };
+  /** "points_for" -> "Points For", for headings people read. */
+  function columnLabel(key) {
+    return key.split("_").map((w) => LABEL_WORDS[w] || w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
   }
 
   /** Rows -> CSV text (with a BOM so Excel reads accents correctly). */
@@ -275,10 +360,10 @@
       const text = value == null ? "" : String(value);
       return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
     };
-    const lines = [columns.join(",")];
-    for (const row of rows) lines.push(columns.map((c) => cell(row[c])).join(","));
+    const lines = [columns.map((c) => c.key).join(",")];
+    for (const row of rows) lines.push(columns.map((c) => cell(row[c.key])).join(","));
     return "﻿" + lines.join("\r\n") + "\r\n";
   }
 
-  return { exportLeague, findLeagues, toCsv, getJson };
+  return { exportLeague, findLeagues, toCsv, getJson, columnLabel };
 });

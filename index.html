@@ -4,66 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sleeper League Export</title>
-<style>
-  :root {
-    color-scheme: light dark;
-    --bg: #f6f7f9; --card: #ffffff; --text: #15181d; --muted: #5d6673; --line: #d9dee5;
-    --accent: #0b6e5f; --accent-text: #ffffff; --error: #b3261e; --field: #ffffff;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0f1318; --card: #181d24; --text: #e9edf2; --muted: #9aa5b3; --line: #2c3440;
-      --accent: #3fc7ae; --accent-text: #06231e; --error: #ff8a80; --field: #10151b;
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  }
-  main { max-width: 760px; margin: 0 auto; padding: 28px 16px 56px; }
-  h1 { font-size: 1.6rem; margin: 0 0 4px; }
-  h2 { font-size: 1.05rem; margin: 0 0 12px; }
-  p.lede { margin: 0 0 22px; color: var(--muted); }
-  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
-  label { display: block; font-weight: 600; margin-bottom: 6px; }
-  .hint { color: var(--muted); font-size: 0.9rem; margin: 6px 0 0; }
-  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
-  .grow { flex: 1 1 220px; }
-  input[type=text], select {
-    width: 100%; padding: 10px 12px; font: inherit; color: var(--text);
-    background: var(--field); border: 1px solid var(--line); border-radius: 8px;
-  }
-  button {
-    font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 8px; cursor: pointer;
-    border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text);
-  }
-  button.secondary { background: transparent; color: var(--accent); }
-  button:disabled { opacity: 0.55; cursor: default; }
-  :is(button, input, select):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  fieldset { border: 0; padding: 0; margin: 14px 0 0; }
-  legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
-  .choice { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; font-weight: 400; margin: 0; }
-  .choice input { margin-top: 5px; }
-  .status { margin: 12px 0 0; color: var(--muted); }
-  .status:empty { display: none; }
-  .status.error { color: var(--error); font-weight: 600; }
-  .table-wrap { overflow: auto; max-height: 380px; border: 1px solid var(--line); border-radius: 8px; margin-top: 12px; }
-  table { border-collapse: collapse; font-size: 0.82rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  th, td { padding: 5px 10px; border-bottom: 1px solid var(--line); text-align: left; }
-  th { position: sticky; top: 0; background: var(--card); }
-  [hidden] { display: none !important; }
-  footer { color: var(--muted); font-size: 0.85rem; }
-  footer a { color: inherit; }
-</style>
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <main>
-  <h1>Sleeper League Export</h1>
-  <p class="lede">Download your Sleeper fantasy football league's results as a spreadsheet (CSV). Nothing to install, and it works any time during or after the season.</p>
+  <header class="top">
+    <h1>Sleeper League Export</h1>
+    <p class="lede">See your Sleeper fantasy football league's results and take them to a spreadsheet. Nothing to install, and it works any time during or after the season.</p>
+  </header>
 
-  <section>
-    <h2>1. Find your league</h2>
+  <section class="card" id="finder">
     <form id="find-form" class="row">
       <div class="grow">
         <label for="who">Sleeper username or league ID</label>
@@ -76,186 +26,44 @@
       <button type="submit" id="find-button">Find</button>
     </form>
     <p class="hint">Your username is under Account in the Sleeper app. The season only matters when you search by username.</p>
-    <p id="find-status" class="status" role="status"></p>
-    <div id="league-pick" hidden style="margin-top:14px">
+    <div id="league-pick" hidden>
       <label for="league">League</label>
       <select id="league"></select>
     </div>
+    <p id="find-status" class="status" role="status"></p>
   </section>
 
-  <section id="options" hidden>
-    <h2>2. Choose what to export</h2>
-    <fieldset>
-      <legend>Weeks</legend>
-      <label class="choice"><input type="radio" name="weeks" value="all" checked> Whole season so far (regular season and playoffs)</label>
-      <label class="choice"><input type="radio" name="weeks" value="playoffs"> Playoffs only</label>
-    </fieldset>
-    <fieldset>
-      <legend>Layout</legend>
-      <label class="choice"><input type="radio" name="layout" value="team" checked> One row per team per week</label>
-      <label class="choice"><input type="radio" name="layout" value="starter"> One row per starting player</label>
-    </fieldset>
-    <fieldset>
-      <legend>Extras</legend>
-      <label class="choice"><input type="checkbox" id="names"> Add player names next to the starter IDs</label>
-      <label class="choice"><input type="checkbox" id="history"> Include every earlier season of this league</label>
-    </fieldset>
-    <div class="row" style="margin-top:16px">
-      <button type="button" id="build-button">Get results</button>
-      <button type="button" id="download-button" class="secondary" hidden>Download CSV</button>
+  <section id="results" hidden>
+    <div class="card summary">
+      <div>
+        <h2 id="league-title"></h2>
+        <p id="league-sub" class="hint"></p>
+      </div>
+      <label class="choice"><input type="checkbox" id="history"> Include earlier seasons</label>
     </div>
-    <p id="status" class="status" role="status"></p>
-    <div id="preview" class="table-wrap" hidden></div>
+
+    <div class="card viewer">
+      <div id="tabs" class="tabs" role="tablist" aria-label="Tables"></div>
+      <p id="blurb" class="hint"></p>
+      <div id="filters" class="filters"></div>
+      <div class="toolbar">
+        <span id="count" class="hint" role="status"></span>
+        <span class="toolbar-actions">
+          <label class="choice"><input type="checkbox" id="show-all"> Show all columns</label>
+          <button type="button" id="csv-button" class="secondary small">Download this table (CSV)</button>
+        </span>
+      </div>
+      <div class="table-wrap" id="table-wrap" tabindex="0"><table id="grid"></table></div>
+      <button type="button" id="more-button" class="secondary small" hidden>Show more rows</button>
+    </div>
   </section>
 
   <footer>
     Data comes straight from <a href="https://docs.sleeper.com/">Sleeper's public API</a>; nothing is stored or sent anywhere else.
-    Excel tip: league and user IDs are 18 digits or more and Excel rounds them off. If you need them exact, import those columns as text.
   </footer>
 </main>
 
 <script src="sleeper-export.js"></script>
-<script>
-(function () {
-  "use strict";
-  const $ = (id) => document.getElementById(id);
-  const who = $("who"), season = $("season"), league = $("league");
-  const statusEl = $("status"), findStatus = $("find-status"), preview = $("preview");
-  const PREVIEW_ROWS = 50;
-  let csvText = "", csvName = "";
-
-  function show(el, message, isError) {
-    el.textContent = message;
-    el.classList.toggle("error", Boolean(isError));
-  }
-  const setStatus = (message, isError) => show(statusEl, message, isError);
-  function clearResult() {
-    csvText = "";
-    $("download-button").hidden = true;
-    preview.hidden = true;
-    preview.textContent = "";
-  }
-  function store(key, value) { try { localStorage.setItem(key, value); } catch (err) { /* private mode */ } }
-  function recall(key) { try { return localStorage.getItem(key); } catch (err) { return null; } }
-  function storage() { try { return window.localStorage; } catch (err) { return null; } }
-
-  async function init() {
-    const params = new URLSearchParams(location.search);
-    let current = new Date().getFullYear() - (new Date().getMonth() < 8 ? 1 : 0);
-    try {
-      const state = await SleeperExport.getJson("/state/nfl");
-      if (state && state.season) current = Number(state.season);
-    } catch (err) { /* fall back to the calendar */ }
-    for (let y = current + 1; y >= 2017; y--) season.add(new Option(y, y, y === current, y === current));
-
-    const start = params.get("league") || params.get("user") || recall("sleeper-export-who") || "";
-    who.value = start;
-    if (params.get("league") || params.get("user")) findLeague();
-  }
-
-  async function findLeague(event) {
-    if (event) event.preventDefault();
-    const value = who.value.trim();
-    if (!value) return;
-    $("find-button").disabled = true;
-    clearResult();
-    setStatus("");
-    show(findStatus, "Looking up your league…");
-    try {
-      let leagues;
-      if (/^\d{15,}$/.test(value)) {
-        const found = await SleeperExport.getJson(`/league/${value}`);
-        if (!found) throw new Error(`League ${value} was not found. Check the league ID.`);
-        leagues = [found];
-      } else {
-        leagues = await SleeperExport.findLeagues(value, season.value);
-        if (!leagues.length) throw new Error(`${value} has no leagues in ${season.value}. Try another season.`);
-      }
-      league.textContent = "";
-      for (const l of leagues) league.add(new Option(`${l.name} (${l.season})`, l.league_id));
-      $("league-pick").hidden = false;
-      $("options").hidden = false;
-      store("sleeper-export-who", value);
-      show(findStatus, leagues.length > 1 ? `Found ${leagues.length} leagues. Pick one below.` : "");
-    } catch (err) {
-      $("league-pick").hidden = true;
-      $("options").hidden = true;
-      show(findStatus, err.message, true);
-    } finally {
-      $("find-button").disabled = false;
-    }
-  }
-
-  async function build() {
-    $("build-button").disabled = true;
-    clearResult();
-    try {
-      const playoffsOnly = document.querySelector("input[name=weeks]:checked").value === "playoffs";
-      const result = await SleeperExport.exportLeague({
-        leagueId: league.value,
-        playoffsOnly,
-        byStarter: document.querySelector("input[name=layout]:checked").value === "starter",
-        playerNames: $("names").checked,
-        allSeasons: $("history").checked,
-        storage: storage(),
-        onProgress: (message) => setStatus(message),
-      });
-      if (!result.rows.length) {
-        setStatus(playoffsOnly ? "No playoff games have been played yet. Try the whole season instead." : "No games have been played in this league yet.");
-        return;
-      }
-      csvText = SleeperExport.toCsv(result.rows, result.columns);
-      const first = result.leagues[0];
-      const slug = first.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "league";
-      const span = result.leagues.length > 1 ? `${result.leagues[result.leagues.length - 1].season}-${first.season}` : first.season;
-      csvName = `${slug}-${span}${playoffsOnly ? "-playoffs" : ""}.csv`;
-      renderPreview(result.rows, result.columns);
-      $("download-button").hidden = false;
-      const shown = Math.min(result.rows.length, PREVIEW_ROWS);
-      setStatus(`${result.rows.length} rows ready. Showing the first ${shown} below.`);
-    } catch (err) {
-      setStatus(err.message, true);
-    } finally {
-      $("build-button").disabled = false;
-    }
-  }
-
-  function renderPreview(rows, columns) {
-    const table = document.createElement("table");
-    const head = table.createTHead().insertRow();
-    for (const c of columns) {
-      const th = document.createElement("th");
-      th.textContent = c;
-      head.appendChild(th);
-    }
-    const body = table.createTBody();
-    for (const row of rows.slice(0, PREVIEW_ROWS)) {
-      const tr = body.insertRow();
-      for (const c of columns) tr.insertCell().textContent = row[c];
-    }
-    preview.textContent = "";
-    preview.appendChild(table);
-    preview.hidden = false;
-  }
-
-  function download() {
-    const url = URL.createObjectURL(new Blob([csvText], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = csvName;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  $("find-form").addEventListener("submit", findLeague);
-  $("build-button").addEventListener("click", build);
-  $("download-button").addEventListener("click", download);
-  league.addEventListener("change", clearResult);
-  for (const input of document.querySelectorAll("#options input")) input.addEventListener("change", clearResult);
-  init();
-})();
-</script>
+<script src="app.js"></script>
 </body>
 </html>

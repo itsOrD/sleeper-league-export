@@ -1,33 +1,41 @@
 #!/usr/bin/env node
 // Command-line version of the export, for anyone who prefers a terminal. Needs Node 18+.
-//   node cli.js LEAGUE_ID [-o file.csv] [--playoffs-only] [--by-starter] [--player-names] [--all-seasons]
+//   node cli.js LEAGUE_ID [-o folder] [--all-seasons]
+// Writes one CSV per table (games.csv, lineups.csv, ...) into the folder.
 const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const { exportLeague, toCsv } = require("./sleeper-export.js");
 
 const args = process.argv.slice(2);
-const flag = (name) => args.includes(name);
 const outIndex = args.indexOf("-o");
 const leagueId = args.find((a, i) => /^\d+$/.test(a) && args[i - 1] !== "-o");
 if (!leagueId) {
-  console.error("Usage: node cli.js LEAGUE_ID [-o file.csv] [--playoffs-only] [--by-starter] [--player-names] [--all-seasons]");
+  console.error("Usage: node cli.js LEAGUE_ID [-o folder] [--all-seasons]");
   process.exit(1);
 }
 
+// Keeps Sleeper's player list in the temp folder so it is fetched at most once a day.
+const cacheFile = path.join(os.tmpdir(), "sleeper-export-cache.json");
+const storage = {
+  getItem: () => { try { return fs.readFileSync(cacheFile, "utf8"); } catch (err) { return null; } },
+  setItem: (key, value) => fs.writeFileSync(cacheFile, value),
+};
+
 exportLeague({
   leagueId,
-  playoffsOnly: flag("--playoffs-only"),
-  byStarter: flag("--by-starter"),
-  playerNames: flag("--player-names"),
-  allSeasons: flag("--all-seasons"),
+  allSeasons: args.includes("--all-seasons"),
+  storage,
   onProgress: (message) => console.error(message),
-}).then(({ rows, columns }) => {
-  if (!rows.length) {
-    console.error("Nothing to export yet (those games have not been played).");
-    process.exit(1);
+}).then(({ tables }) => {
+  const folder = outIndex >= 0 ? args[outIndex + 1] : `sleeper_${leagueId}`;
+  fs.mkdirSync(folder, { recursive: true });
+  for (const table of tables) {
+    if (!table.rows.length) continue;
+    const file = path.join(folder, `${table.key}.csv`);
+    fs.writeFileSync(file, toCsv(table.rows, table.columns));
+    console.error(`Wrote ${table.rows.length} rows to ${file}`);
   }
-  const output = outIndex >= 0 ? args[outIndex + 1] : `sleeper_${leagueId}.csv`;
-  fs.writeFileSync(output, toCsv(rows, columns));
-  console.error(`Wrote ${rows.length} rows to ${output}`);
 }).catch((err) => {
   console.error(err.message);
   process.exit(1);
