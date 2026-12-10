@@ -67,6 +67,7 @@
         const found = await SX.getJson(`/league/${value}`);
         if (!found) throw new Error(`League ${value} was not found. Check the league ID.`);
         leagues = [found];
+        if ([...seasonSelect.options].some((o) => o.value === String(found.season))) seasonSelect.value = found.season;
       } else {
         leagues = await SX.findLeagues(value, seasonSelect.value);
         if (!leagues.length) throw new Error(`${value} has no leagues in ${seasonSelect.value}. Try another season.`);
@@ -126,12 +127,18 @@
     workbook = null;
     button.disabled = true;
     button.textContent = "Preparing spreadsheet…";
+    $("share-button").hidden = true;
+    show($("share-status"), "");
     try {
       const bytes = await window.SleeperWorkbook.buildWorkbook(data);
       if (token !== loadToken) return;
-      workbook = new Blob([bytes], { type: window.SleeperWorkbook.MIME });
+      workbook = new File([bytes], `${fileStem()}.xlsx`, { type: window.SleeperWorkbook.MIME });
       button.disabled = false;
       button.textContent = "Download spreadsheet";
+      // Phones can hand the file straight to Sheets, Excel or Numbers through the share sheet.
+      const canShare = Boolean(navigator.canShare && navigator.share && navigator.canShare({ files: [workbook] }));
+      $("share-button").hidden = !canShare;
+      button.classList.toggle("secondary", canShare);
     } catch (err) {
       if (token === loadToken) button.textContent = "Spreadsheet unavailable";
     }
@@ -291,6 +298,7 @@
   function renderTable(rebuildFilters) {
     const table = activeTable();
     if (rebuildFilters) renderFilters(table);
+    show($("copy-status"), "");
     $("blurb").textContent = table.blurb;
     const columns = visibleColumns(table);
     const rows = currentRows(table);
@@ -337,6 +345,22 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  /** Put the table on screen (as filtered and sorted, every row) on the clipboard, ready to paste into a spreadsheet. */
+  async function copyTable() {
+    const table = activeTable();
+    const columns = visibleColumns(table), rows = currentRows(table);
+    const clean = (value) => String(value).replace(/[\t\r\n]+/g, " ");
+    const cell = (c, value) => (blank(value) ? "" : c.type === "pct" ? `${(Number(value) * 100).toFixed(1)}%` : clean(value));
+    const text = [columns.map((c) => SX.columnLabel(c.key)).join("\t"),
+      ...rows.map((r) => columns.map((c) => cell(c, r[c.key])).join("\t"))].join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      show($("copy-status"), `Copied ${rows.length.toLocaleString()} rows. Paste them into a spreadsheet.`);
+    } catch (err) {
+      show($("copy-status"), "Copying is blocked in this browser. Use Download this table (CSV) instead.", true);
+    }
+  }
+
   function fileStem() {
     const slug = data.leagues[0].name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "league";
     return `${slug}-${seasonSpan()}`;
@@ -351,7 +375,15 @@
     const button = event.target.closest("button[data-sort]");
     if (button) sortBy(button.dataset.sort);
   });
-  $("xlsx-button").addEventListener("click", () => { if (workbook) download(workbook, `${fileStem()}.xlsx`); });
+  $("xlsx-button").addEventListener("click", () => { if (workbook) download(workbook, workbook.name); });
+  $("share-button").addEventListener("click", () => {
+    if (!workbook) return;
+    // No awaiting before share(): phones only allow it directly from the tap.
+    navigator.share({ files: [workbook], title: data.leagues[0].name }).catch((err) => {
+      if (err.name !== "AbortError") show($("share-status"), "Could not open the share menu. Use Download spreadsheet instead.", true);
+    });
+  });
+  $("copy-button").addEventListener("click", copyTable);
   $("csv-button").addEventListener("click", () => {
     const table = activeTable();
     download(SX.toCsv(currentRows(table), table.columns), `${fileStem()}-${table.key}.csv`, "text/csv;charset=utf-8");

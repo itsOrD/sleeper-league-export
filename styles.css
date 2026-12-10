@@ -50,6 +50,12 @@ button:disabled { opacity: 0.55; cursor: default; }
 .take { flex: 1 1 100%; border-top: 1px solid var(--line); padding-top: 12px; }
 .take-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .take .hint { margin-top: 8px; max-width: 75ch; }
+.help { margin-top: 10px; font-size: 0.92rem; }
+.help summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.help ul { margin: 8px 0 0; padding-left: 20px; max-width: 75ch; }
+.help li { margin-bottom: 6px; }
+.help a { color: var(--accent); }
+#copy-status { margin: 0 0 8px; font-size: 0.9rem; }
 
 .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
 .tabs button {

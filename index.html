@@ -42,9 +42,19 @@
       <label class="choice"><input type="checkbox" id="history"> Include earlier seasons</label>
       <div class="take">
         <div class="take-buttons">
+          <button type="button" id="share-button" hidden>Open in Sheets or another app</button>
           <button type="button" id="xlsx-button" disabled>Download spreadsheet</button>
         </div>
         <p class="hint">Every table in one Excel file, with a linked overview, filters on each sheet, and wins and losses shaded. Opens in Excel, Google Sheets and Numbers.</p>
+        <p id="share-status" class="status" role="status"></p>
+        <details class="help">
+          <summary>How do I get this into Google Sheets?</summary>
+          <ul>
+            <li><strong>On a phone:</strong> tap <em>Open in Sheets or another app</em> and pick Sheets from the list. If that button is not there, tap <em>Download spreadsheet</em>, open the file from your downloads and choose Sheets.</li>
+            <li><strong>On a computer:</strong> download the spreadsheet, then in Google Sheets choose File, Import, Upload and drop the file in.</li>
+            <li><strong>Just one table:</strong> press <em>Copy this table</em> below, open a <a href="https://sheets.new" target="_blank" rel="noopener">new Google Sheet</a> and paste.</li>
+          </ul>
+        </details>
       </div>
     </div>
 
@@ -56,9 +66,11 @@
         <span id="count" class="hint" role="status"></span>
         <span class="toolbar-actions">
           <label class="choice"><input type="checkbox" id="show-all"> Show all columns</label>
+          <button type="button" id="copy-button" class="secondary small">Copy this table</button>
           <button type="button" id="csv-button" class="secondary small">Download this table (CSV)</button>
         </span>
       </div>
+      <p id="copy-status" class="status" role="status"></p>
       <div class="table-wrap" id="table-wrap" tabindex="0"><table id="grid"></table></div>
       <button type="button" id="more-button" class="secondary small" hidden>Show more rows</button>
     </div>
