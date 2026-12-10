@@ -126,7 +126,10 @@
     $("league-title").textContent = first.name;
     const span = data.leagues.length > 1 ? `${data.leagues.length} seasons, ${seasonSpan().replace("-", " to ")}` : `${first.season} season`;
     const time = new Date(data.generatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    $("league-sub").textContent = `${span} · pulled from Sleeper at ${time}`;
+    const standings = data.tables.find((t) => t.key === "standings");
+    const champion = standings && standings.rows.find((r) => r.final_place === 1 && String(r.season) === String(first.season));
+    const crown = champion ? ` · champion: ${champion.team_name} (${champion.manager})` : "";
+    $("league-sub").textContent = `${span}${crown} · pulled from Sleeper at ${time}`;
     document.title = `${first.name} · Sleeper League Export`;
 
     const visible = data.tables.filter((t) => t.rows.length);

@@ -297,7 +297,8 @@
       e.bestIds = best.ids;
       e.leftOnBench = round2(e.bestPoints - e.points);
     }
-    return { league, settings, rosters: rosters || [], brackets, team, player, entries, slots };
+    const regularDone = lastRegular <= lastFinished;
+    return { league, settings, rosters: rosters || [], brackets, team, player, entries, slots, regularDone };
   }
 
   // ---- Tables -------------------------------------------------------------
@@ -365,6 +366,8 @@
   const STANDINGS_COLUMNS = [
     { key: "season", type: "int", desc: "League season (year)" },
     { key: "rank", type: "int", desc: "Regular-season standing: most wins, then most points for" },
+    { key: "playoff_seed", type: "int", desc: "Seed among the teams that made the playoff bracket, by regular-season standing" },
+    { key: "final_place", type: "int", desc: "Where the team finished once the playoffs and consolation games were played (1 is the champion)" },
     { key: "team_name", type: "text", desc: "Team name" },
     { key: "manager", type: "text", desc: "Manager's Sleeper display name" },
     { key: "wins", type: "int", desc: "Regular-season wins, including wins against the league median" },
@@ -396,7 +399,33 @@
     { key: "league_name", type: "text", desc: "League name" },
   ];
 
+  /** Every roster that appears in a bracket. */
+  function bracketTeams(games) {
+    const ids = new Set();
+    for (const g of games) for (const side of ["t1", "t2"]) if (Number.isInteger(g[side])) ids.add(g[side]);
+    return ids;
+  }
+
+  /** Roster -> final finishing place, from the placement games that have been decided. */
+  function finalPlaces(s) {
+    const places = new Map();
+    const total = s.rosters.length, playoffTeams = bracketTeams(s.brackets.winners).size;
+    for (const g of s.brackets.winners) {
+      if (g.p && g.w != null && g.l != null) { places.set(g.w, g.p); places.set(g.l, g.p + 1); }
+    }
+    // In a toilet bowl the team that "advances" is the one that lost, so the bracket runs toward last place.
+    const lostGame = (g) => s.entries.some((e) => e.stage === "Playoffs" && e.round === g.r && e.rosterId === g.w && e.outcome === "L");
+    const toiletBowl = s.brackets.losers.some((g) => g.w != null && lostGame(g));
+    for (const g of s.brackets.losers) {
+      if (!g.p || g.w == null || g.l == null) continue;
+      if (toiletBowl) { places.set(g.w, total - g.p + 1); places.set(g.l, total - g.p); }
+      else { places.set(g.w, playoffTeams + g.p); places.set(g.l, playoffTeams + g.p + 1); }
+    }
+    return places;
+  }
+
   function standingsRows(s) {
+    const places = finalPlaces(s);
     const teams = new Map();
     for (const e of s.entries) {
       if (e.stage !== "Regular" || !e.finished) continue;
@@ -424,7 +453,8 @@
       const me = s.team(rosterId);
       const wins = t.h2h.W + t.med.W, losses = t.h2h.L + t.med.L, ties = t.h2h.T + t.med.T;
       return {
-        season: Number(s.league.season), rank: 0, team_name: me.name, manager: me.manager,
+        season: Number(s.league.season), rank: 0, playoff_seed: "", final_place: places.get(rosterId) || "",
+        team_name: me.name, manager: me.manager,
         wins, losses, ties, win_pct: share(wins + ties / 2, wins + losses + ties),
         points_for: round2(t.pf), points_against: round2(t.pa), point_diff: round2(t.pf - t.pa),
         avg_points: round2(t.pf / t.weeks), high_score: Math.max(...t.scores), low_score: Math.min(...t.scores),
@@ -439,6 +469,12 @@
     });
     rows.sort((a, b) => b.wins - a.wins || b.points_for - a.points_for);
     rows.forEach((r, i) => { r.rank = i + 1; });
+    // Seeds follow the standings among the teams in the bracket. Leagues with divisions
+    // seed division winners first, which the standings alone cannot tell us, so those stay blank.
+    if (s.regularDone && !(s.settings.divisions > 1)) {
+      const inBracket = bracketTeams(s.brackets.winners);
+      rows.filter((r) => inBracket.has(r.roster_id)).forEach((r, i) => { r.playoff_seed = i + 1; });
+    }
     return rows;
   }
 
@@ -522,7 +558,7 @@
     return { tables, leagues, generatedAt: new Date().toISOString() };
   }
 
-  const LABEL_WORDS = { nfl: "NFL", id: "ID", ids: "IDs", faab: "FAAB" };
+  const LABEL_WORDS = { nfl: "NFL", id: "ID", ids: "IDs", faab: "FAAB", h2h: "H2H", pct: "%", avg: "Avg" };
   /** "points_for" -> "Points For", for headings people read. */
   function columnLabel(key) {
     return key.split("_").map((w) => LABEL_WORDS[w] || w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
