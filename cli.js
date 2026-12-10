@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 // Command-line version of the export, for anyone who prefers a terminal. Needs Node 18+.
-//   node cli.js LEAGUE_ID [-o folder] [--all-seasons]
+//   node cli.js LEAGUE_ID [-o folder] [--all-seasons] [--playoffs-only]
 // Writes one CSV per table (games.csv, lineups.csv, ...) and the Excel workbook into the folder.
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { exportLeague, toCsv } = require("./sleeper-export.js");
+const { exportLeague, playoffsOnly, toCsv } = require("./sleeper-export.js");
 const { buildWorkbook } = require("./workbook.js");
 
 const args = process.argv.slice(2);
 const outIndex = args.indexOf("-o");
 const leagueId = args.find((a, i) => /^\d+$/.test(a) && args[i - 1] !== "-o");
 if (!leagueId) {
-  console.error("Usage: node cli.js LEAGUE_ID [-o folder] [--all-seasons]");
+  console.error("Usage: node cli.js LEAGUE_ID [-o folder] [--all-seasons] [--playoffs-only]");
   process.exit(1);
 }
 
@@ -28,7 +28,8 @@ exportLeague({
   allSeasons: args.includes("--all-seasons"),
   storage,
   onProgress: (message) => console.error(message),
-}).then(async (data) => {
+}).then(async (result) => {
+  const data = args.includes("--playoffs-only") ? playoffsOnly(result) : result;
   const { tables } = data;
   const folder = outIndex >= 0 ? args[outIndex + 1] : `sleeper_${leagueId}`;
   fs.mkdirSync(folder, { recursive: true });

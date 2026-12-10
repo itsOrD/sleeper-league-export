@@ -687,5 +687,12 @@
     return "﻿" + lines.join("\r\n") + "\r\n";
   }
 
-  return { exportLeague, findLeagues, toCsv, getJson, columnLabel };
+  /** The same result narrowed to the playoffs: tables that have a stage (Games, Lineups) keep only their playoff weeks. */
+  function playoffsOnly(result) {
+    const tables = result.tables.map((t) =>
+      (t.columns.some((c) => c.key === "stage") ? { ...t, rows: t.rows.filter((r) => r.stage === "Playoffs") } : t));
+    return { ...result, tables, playoffsOnly: true };
+  }
+
+  return { exportLeague, playoffsOnly, findLeagues, toCsv, getJson, columnLabel };
 });

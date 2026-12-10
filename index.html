@@ -39,7 +39,11 @@
         <h2 id="league-title"></h2>
         <p id="league-sub" class="hint"></p>
       </div>
-      <label class="choice"><input type="checkbox" id="history"> Include earlier seasons</label>
+      <div class="scope">
+        <label class="choice"><input type="checkbox" id="playoffs-only"> Playoffs only</label>
+        <label class="choice"><input type="checkbox" id="history"> Include earlier seasons</label>
+      </div>
+      <p id="scope-note" class="status" role="status"></p>
       <div class="take">
         <div class="take-buttons">
           <button type="button" id="share-button" hidden>Open in Sheets or another app</button>

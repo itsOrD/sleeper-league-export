@@ -209,7 +209,8 @@
   function overviewSheet(data, tables) {
     const first = data.leagues[0], last = data.leagues[data.leagues.length - 1];
     const seasons = data.leagues.length > 1 ? `${last.season} to ${first.season} seasons` : `${first.season} season`;
-    const rows = [[text(first.name, STYLE.title)], [text(`${seasons}. Pulled from Sleeper on ${data.generatedAt.slice(0, 10)}.`, STYLE.muted)]];
+    const scope = data.playoffsOnly ? " Playoff weeks only: Games and Lineups leave out the regular season." : "";
+    const rows = [[text(first.name, STYLE.title)], [text(`${seasons}. Pulled from Sleeper on ${data.generatedAt.slice(0, 10)}.${scope}`, STYLE.muted)]];
     const standings = data.tables.find((t) => t.key === "standings");
     for (const c of standings ? standings.rows.filter((r) => r.final_place === 1) : []) {
       rows.push([text(`${c.season} champion: ${c.team_name} (${c.manager})`, STYLE.bold)]);

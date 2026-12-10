@@ -21,10 +21,12 @@
   const WRAP_COLUMNS = new Set(["starters"]);
   const SAME_VALUE_HIDDEN = ["season", "league_name"]; // not worth a column when every row says the same thing
 
-  let data = null;          // result of SX.exportLeague
+  let full = null;          // result of SX.exportLeague: the whole season
+  let data = null;          // what is on screen: the whole season, or just its playoffs
   let workbook = null;      // the Excel file for that data, as a Blob, once built
   let activeKey = "";       // key of the table on screen
   let loadToken = 0;        // guards against an older load finishing after a newer one
+  let buildToken = 0;       // the same guard for building the spreadsheet
   let limit = PAGE;
   const filters = { q: "" };
   const sorts = {};         // table key -> { key, dir }
@@ -51,6 +53,8 @@
     } catch (err) { /* fall back to the calendar */ }
     for (let y = current + 1; y >= 2017; y--) seasonSelect.add(new Option(y, y, y === current, y === current));
 
+    $("playoffs-only").checked = params.get("playoffs") === "1";
+    $("history").checked = params.get("history") === "1";
     who.value = params.get("league") || params.get("user") || recall("sleeper-export-who") || "";
     if (who.value) findLeague();
   }
@@ -107,22 +111,35 @@
         onProgress: (message) => { if (token === loadToken) show(findStatus, message); },
       });
       if (token !== loadToken) return;
-      data = result;
-      prepareWorkbook(token);
+      full = result;
       store("sleeper-export-league", leagueId);
-      history.replaceState(null, "", `?league=${leagueId}`); // so the address can be bookmarked or shared
       show(findStatus, "");
-      renderResults();
+      applyScope();
     } catch (err) {
       if (token === loadToken) show(findStatus, err.message, true);
     }
+  }
+
+  /** Show the whole season or just the playoffs. Works from what is already loaded, so it is instant. */
+  function applyScope() {
+    if (!full) return;
+    const playoffs = $("playoffs-only").checked;
+    data = playoffs ? SX.playoffsOnly(full) : full;
+    // The address always describes what is on screen, so it can be bookmarked or shared.
+    history.replaceState(null, "", `?league=${full.leagues[0].league_id}${playoffs ? "&playoffs=1" : ""}${$("history").checked ? "&history=1" : ""}`);
+    const games = data.tables.find((t) => t.key === "games");
+    show($("scope-note"), playoffs && games && !games.rows.length
+      ? "No playoff games have been played yet, so Games and Lineups are empty. Untick Playoffs only to see the regular season." : "");
+    prepareWorkbook();
+    renderResults();
   }
 
   /**
    * Build the Excel file as soon as the data is in, so the download (and sharing,
    * which phones only allow straight from a tap) has nothing left to wait for.
    */
-  async function prepareWorkbook(token) {
+  async function prepareWorkbook() {
+    const token = ++buildToken; // a newer build (new league, or the playoffs switch) supersedes this one
     const button = $("xlsx-button");
     workbook = null;
     button.disabled = true;
@@ -131,7 +148,7 @@
     show($("share-status"), "");
     try {
       const bytes = await window.SleeperWorkbook.buildWorkbook(data);
-      if (token !== loadToken) return;
+      if (token !== buildToken) return;
       workbook = new File([bytes], `${fileStem()}.xlsx`, { type: window.SleeperWorkbook.MIME });
       button.disabled = false;
       button.textContent = "Download spreadsheet";
@@ -140,7 +157,7 @@
       $("share-button").hidden = !canShare;
       button.classList.toggle("secondary", canShare);
     } catch (err) {
-      if (token === loadToken) button.textContent = "Spreadsheet unavailable";
+      if (token === buildToken) button.textContent = "Spreadsheet unavailable";
     }
   }
 
@@ -161,7 +178,7 @@
     const standings = data.tables.find((t) => t.key === "standings");
     const champion = standings && standings.rows.find((r) => r.final_place === 1 && String(r.season) === String(first.season));
     const crown = champion ? ` · champion: ${champion.team_name} (${champion.manager})` : "";
-    $("league-sub").textContent = `${span}${crown} · pulled from Sleeper at ${time}`;
+    $("league-sub").textContent = `${span}${data.playoffsOnly ? " · playoffs only" : ""}${crown} · pulled from Sleeper at ${time}`;
     document.title = `${first.name} · Sleeper League Export`;
 
     const visible = data.tables.filter((t) => t.rows.length);
@@ -357,18 +374,18 @@
       await navigator.clipboard.writeText(text);
       show($("copy-status"), `Copied ${rows.length.toLocaleString()} rows. Paste them into a spreadsheet.`);
     } catch (err) {
-      show($("copy-status"), "Copying is blocked in this browser. Use Download this table (CSV) instead.", true);
+      show($("copy-status"), "Copying is blocked in this browser. Use Download this table instead.", true);
     }
   }
 
   function fileStem() {
     const slug = data.leagues[0].name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "league";
-    return `${slug}-${seasonSpan()}`;
+    return `${slug}-${seasonSpan()}${data.playoffsOnly ? "-playoffs" : ""}`;
   }
-
   $("find-form").addEventListener("submit", findLeague);
   leagueSelect.addEventListener("change", loadLeague);
   $("history").addEventListener("change", loadLeague);
+  $("playoffs-only").addEventListener("change", applyScope);
   $("show-all").addEventListener("change", () => renderTable(false));
   $("more-button").addEventListener("click", () => { limit += PAGE; renderTable(false); });
   $("grid").addEventListener("click", (event) => {
