@@ -40,6 +40,12 @@
         <p id="league-sub" class="hint"></p>
       </div>
       <label class="choice"><input type="checkbox" id="history"> Include earlier seasons</label>
+      <div class="take">
+        <div class="take-buttons">
+          <button type="button" id="xlsx-button" disabled>Download spreadsheet</button>
+        </div>
+        <p class="hint">Every table in one Excel file, with a linked overview, filters on each sheet, and wins and losses shaded. Opens in Excel, Google Sheets and Numbers.</p>
+      </div>
     </div>
 
     <div class="card viewer">
@@ -64,6 +70,7 @@
 </main>
 
 <script src="sleeper-export.js"></script>
+<script src="workbook.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

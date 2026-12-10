@@ -22,6 +22,7 @@
   const SAME_VALUE_HIDDEN = ["season", "league_name"]; // not worth a column when every row says the same thing
 
   let data = null;          // result of SX.exportLeague
+  let workbook = null;      // the Excel file for that data, as a Blob, once built
   let activeKey = "";       // key of the table on screen
   let loadToken = 0;        // guards against an older load finishing after a newer one
   let limit = PAGE;
@@ -106,12 +107,33 @@
       });
       if (token !== loadToken) return;
       data = result;
+      prepareWorkbook(token);
       store("sleeper-export-league", leagueId);
       history.replaceState(null, "", `?league=${leagueId}`); // so the address can be bookmarked or shared
       show(findStatus, "");
       renderResults();
     } catch (err) {
       if (token === loadToken) show(findStatus, err.message, true);
+    }
+  }
+
+  /**
+   * Build the Excel file as soon as the data is in, so the download (and sharing,
+   * which phones only allow straight from a tap) has nothing left to wait for.
+   */
+  async function prepareWorkbook(token) {
+    const button = $("xlsx-button");
+    workbook = null;
+    button.disabled = true;
+    button.textContent = "Preparing spreadsheet…";
+    try {
+      const bytes = await window.SleeperWorkbook.buildWorkbook(data);
+      if (token !== loadToken) return;
+      workbook = new Blob([bytes], { type: window.SleeperWorkbook.MIME });
+      button.disabled = false;
+      button.textContent = "Download spreadsheet";
+    } catch (err) {
+      if (token === loadToken) button.textContent = "Spreadsheet unavailable";
     }
   }
 
@@ -329,6 +351,7 @@
     const button = event.target.closest("button[data-sort]");
     if (button) sortBy(button.dataset.sort);
   });
+  $("xlsx-button").addEventListener("click", () => { if (workbook) download(workbook, `${fileStem()}.xlsx`); });
   $("csv-button").addEventListener("click", () => {
     const table = activeTable();
     download(SX.toCsv(currentRows(table), table.columns), `${fileStem()}-${table.key}.csv`, "text/csv;charset=utf-8");

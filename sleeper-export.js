@@ -312,7 +312,7 @@
 
   // ---- Tables -------------------------------------------------------------
   // Column types: text, int, num (two decimals), pct (a fraction shown as a percentage),
-  // id (reference columns, kept at the end).
+  // date (YYYY-MM-DD), id (reference columns, kept at the end).
   // "extra" marks bulky detail columns that the page hides until asked.
 
   const GAMES_COLUMNS = [
@@ -490,7 +490,7 @@
   const TRANSACTIONS_COLUMNS = [
     { key: "season", type: "int", desc: "League season (year)" },
     { key: "week", type: "int", desc: "NFL week the move was made in (week 1 includes the preseason)" },
-    { key: "date", type: "text", desc: "Date the move went through, US Eastern time" },
+    { key: "date", type: "date", desc: "Date the move went through, US Eastern time" },
     { key: "type", type: "text", desc: "Trade, Waiver, Free Agent or Commissioner" },
     { key: "team_name", type: "text", desc: "Team making the move" },
     { key: "manager", type: "text", desc: "Manager's Sleeper display name" },

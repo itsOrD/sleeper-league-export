@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Command-line version of the export, for anyone who prefers a terminal. Needs Node 18+.
 //   node cli.js LEAGUE_ID [-o folder] [--all-seasons]
-// Writes one CSV per table (games.csv, lineups.csv, ...) into the folder.
+// Writes one CSV per table (games.csv, lineups.csv, ...) and the Excel workbook into the folder.
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { exportLeague, toCsv } = require("./sleeper-export.js");
+const { buildWorkbook } = require("./workbook.js");
 
 const args = process.argv.slice(2);
 const outIndex = args.indexOf("-o");
@@ -27,7 +28,8 @@ exportLeague({
   allSeasons: args.includes("--all-seasons"),
   storage,
   onProgress: (message) => console.error(message),
-}).then(({ tables }) => {
+}).then(async (data) => {
+  const { tables } = data;
   const folder = outIndex >= 0 ? args[outIndex + 1] : `sleeper_${leagueId}`;
   fs.mkdirSync(folder, { recursive: true });
   for (const table of tables) {
@@ -36,6 +38,9 @@ exportLeague({
     fs.writeFileSync(file, toCsv(table.rows, table.columns));
     console.error(`Wrote ${table.rows.length} rows to ${file}`);
   }
+  const workbook = path.join(folder, "league.xlsx");
+  fs.writeFileSync(workbook, Buffer.from(await buildWorkbook(data)));
+  console.error(`Wrote ${workbook}`);
 }).catch((err) => {
   console.error(err.message);
   process.exit(1);

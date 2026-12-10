@@ -47,6 +47,9 @@ button:disabled { opacity: 0.55; cursor: default; }
 
 .summary { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; }
 .summary .hint { margin-top: 2px; }
+.take { flex: 1 1 100%; border-top: 1px solid var(--line); padding-top: 12px; }
+.take-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.take .hint { margin-top: 8px; max-width: 75ch; }
 
 .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
 .tabs button {
